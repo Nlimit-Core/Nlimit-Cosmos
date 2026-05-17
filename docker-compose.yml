@@ -1,98 +1,131 @@
-version: "3"
+version: '3.8'
 
 services:
-  simdnode0:
-    container_name: simdnode0
-    image: "cosmossdk/simd"
-    environment:
-      - DEBUG=1
-      - ID=0
-      - LOG=${LOG:-simd.log}
-    cap_add:
-      - SYS_PTRACE
-    security_opt:
-      - seccomp:unconfined
+  # Cosmos Hub
+  cosmos:
+    image: cosmossdk/node:v0.50.0
     ports:
-      - "26656-26657:26656-26657"
-      - "1317:1317"
+      - "26657:26657"    # RPC
+      - "26656:26656"    # P2P
+      - "1317:1317"      # REST
+    environment:
+      - MONIKER=cosmos-validator
+      - CHAIN_ID=tri-phase-chain
+    volumes:
+      - cosmos-data:/root/.cosmos
+    networks:
+      - tri-phase-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:26657/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Solana
+  solana:
+    image: solanalabs/solana:v1.14.0
+    ports:
+      - "8899:8899"      # JSON-RPC
+      - "8900:8900"      # Websocket
+    environment:
+      - RUST_LOG=info
+    volumes:
+      - solana-data:/var/lib/solana
+    networks:
+      - tri-phase-net
+    command: solana-test-validator --rpc-port 8899 --bind-address 0.0.0.0
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8899"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Avalanche
+  avalanche:
+    image: avaplatform/avalanchego:v1.10.0
+    ports:
+      - "9650:9650"      # HTTP
+      - "9651:9651"      # Staking
+    environment:
+      - NETWORK_ID=5      # Fuji testnet
+    volumes:
+      - avalanche-data:/root/.avalanchego
+    networks:
+      - tri-phase-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9650/ext/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL
+  db:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=orchestrator
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - tri-phase-net
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - tri-phase-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
       - "9090:9090"
-      - "2345:2345"
     volumes:
-      - ./.testnets:/data:Z
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
     networks:
-      localnet:
-        ipv4_address: 192.168.10.2
+      - tri-phase-net
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
 
-  simdnode1:
-    container_name: simdnode1
-    image: "cosmossdk/simd"
-    environment:
-      - DEBUG=0
-      - ID=1
-      - LOG=${LOG:-simd.log}
-    cap_add:
-      - SYS_PTRACE
-    security_opt:
-      - seccomp:unconfined
+  # Grafana
+  grafana:
+    image: grafana/grafana:latest
     ports:
-      - "26666-26667:26656-26657"
-      - "1318:1317"
-      - "9091:9090"
-      - "2346:2345"
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
     volumes:
-      - ./.testnets:/data:Z
+      - grafana-data:/var/lib/grafana
     networks:
-      localnet:
-        ipv4_address: 192.168.10.3
+      - tri-phase-net
 
-  simdnode2:
-    container_name: simdnode2
-    image: "cosmossdk/simd"
-    environment:
-      - DEBUG=0
-      - ID=2
-      - LOG=${LOG:-simd.log}
-    cap_add:
-      - SYS_PTRACE
-    security_opt:
-      - seccomp:unconfined
-    ports:
-      - "26676-26677:26656-26657"
-      - "1319:1317"
-      - "9092:9090"
-      - "2347:2345"
-    volumes:
-      - ./.testnets:/data:Z
-    networks:
-      localnet:
-        ipv4_address: 192.168.10.4
-
-  simdnode3:
-    container_name: simdnode3
-    image: "cosmossdk/simd"
-    environment:
-      - DEBUG=0
-      - ID=3
-      - LOG=${LOG:-simd.log}
-    cap_add:
-      - SYS_PTRACE
-    security_opt:
-      - seccomp:unconfined
-    ports:
-      - "26686-26687:26656-26657"
-      - "1320:1317"
-      - "9093:9090"
-      - "2348:2345"
-    volumes:
-      - ./.testnets:/data:Z
-    networks:
-      localnet:
-        ipv4_address: 192.168.10.5
+volumes:
+  cosmos-data:
+  solana-data:
+  avalanche-data:
+  postgres-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:
 
 networks:
-  localnet:
+  tri-phase-net:
     driver: bridge
-    ipam:
-      driver: default
-      config:
-        - subnet: 192.168.10.0/25
